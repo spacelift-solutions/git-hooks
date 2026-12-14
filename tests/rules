@@ -37,7 +37,12 @@ val_b="${b_header}.${b_payload}.fakesignature0123456789"
 downloaded_secret="$(printf '%s' 'Spacelift download fixture' | shasum -a 256 | cut -d ' ' -f 1)"
 printf '[credentials]\napi_key_secret = %s\n' "${downloaded_secret}" >"${temporary_dir}/download.config"
 
-git -C "${temporary_dir}" add leak.env download.config
+registry_key_id="$(printf '%026d' 1)"
+printf 'api:%s:%s' "${registry_key_id}" "${downloaded_secret}" |
+  base64 | tr -d '=\n' >"${temporary_dir}/registry-token.txt"
+printf '%s\n' "${downloaded_secret}" >"${temporary_dir}/sha256.txt"
+
+git -C "${temporary_dir}" add leak.env download.config registry-token.txt sha256.txt
 git -C "${temporary_dir}" -c core.hooksPath=/dev/null -c commit.gpgsign=false \
   commit --quiet -m "fixture: planted credentials"
 
@@ -52,7 +57,7 @@ if betterleaks git \
   exit 1
 fi
 
-for rule in spacelift-api-key-secret spacelift-api-token; do
+for rule in spacelift-api-key-secret spacelift-api-token spacelift-terraform-registry-token; do
   if ! grep -q "${rule}" "${report}"; then
     echo "rule '${rule}' did not fire on its fixture" >&2
     exit 1
@@ -61,6 +66,11 @@ done
 
 if ! grep -Fq '"File": "download.config"' "${report}"; then
   echo "the downloaded Spacelift API key secret was not detected" >&2
+  exit 1
+fi
+
+if grep -Fq '"File": "sha256.txt"' "${report}"; then
+  echo "a standalone SHA-256 digest was flagged as a credential" >&2
   exit 1
 fi
 

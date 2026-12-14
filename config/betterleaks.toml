@@ -15,3 +15,9 @@ id          = "spacelift-api-token"
 description = "Spacelift API token (JWT)"
 regex       = '''(?i)spacelift_api_token['"]?\s*[:=]\s*['"]?(eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)'''
 keywords    = ["spacelift_api_token"]
+
+[[rules]]
+id          = "spacelift-terraform-registry-token"
+description = "Spacelift Terraform registry token"
+regex       = '''\bapi:[0-7][0-9A-HJKMNP-TV-Z]{25}:[0-9a-fA-F]{64}\b'''
+keywords    = ["api:"]
