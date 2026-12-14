@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Verifies the shared Spacelift credential rules actually fire. Fixtures are
+# Verifies the shared configuration detects Spacelift credentials. Fixtures are
 # assembled at runtime so no secret-shaped literal is committed to this
 # repository, which would otherwise trip the self-scan.
 
@@ -33,8 +33,13 @@ val_b="${b_header}.${b_payload}.fakesignature0123456789"
   printf '%s=%s\n' "${var_b}" "${val_b}"
 } >"${temporary_dir}/leak.env"
 
-git -C "${temporary_dir}" add leak.env
-git -C "${temporary_dir}" commit --quiet -m "fixture: planted credentials"
+
+downloaded_secret="$(printf '%s' 'Spacelift download fixture' | shasum -a 256 | cut -d ' ' -f 1)"
+printf '[credentials]\napi_key_secret = %s\n' "${downloaded_secret}" >"${temporary_dir}/download.config"
+
+git -C "${temporary_dir}" add leak.env download.config
+git -C "${temporary_dir}" -c core.hooksPath=/dev/null -c commit.gpgsign=false \
+  commit --quiet -m "fixture: planted credentials"
 
 report="${temporary_dir}/report.json"
 if betterleaks git \
@@ -53,5 +58,10 @@ for rule in spacelift-api-key-secret spacelift-api-token; do
     exit 1
   fi
 done
+
+if ! grep -Fq '"File": "download.config"' "${report}"; then
+  echo "the downloaded Spacelift API key secret was not detected" >&2
+  exit 1
+fi
 
 echo "Detection rule tests passed."
