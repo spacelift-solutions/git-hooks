@@ -1,6 +1,37 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Betterleaks 2 changed the config format and dropped location-based ignores.
+if [[ -n "${GITHUB_PATH:-}" ]]; then
+  version=1.8.1
+  case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64)
+      platform=linux_x64
+      sha=efa407244e1ea8e35f582b8a42becdeac08bdead04f68eb752adda722d583c2a ;;
+    Linux-aarch64|Linux-arm64)
+      platform=linux_arm64
+      sha=bbb578b12a2f65d7082ab436abf37724232bc71d8a078e3c41336574420f1b48 ;;
+    Darwin-x86_64)
+      platform=darwin_x64
+      sha=6abc37df76f881cffae406aa2cec72bea6e6ae64b4e771b3ed21b4aac472ed10 ;;
+    Darwin-arm64)
+      platform=darwin_arm64
+      sha=8e80f33b5f2a7426b390347b9fd466033723cb94b6bdffa7572632e2eaec964e ;;
+    *)
+      echo "Unsupported Betterleaks runner: $(uname -sm)" >&2
+      exit 2 ;;
+  esac
+
+  tool_dir="$(mktemp -d "${RUNNER_TEMP:?}/betterleaks.XXXXXXXX")"
+  cd "${tool_dir}"
+  url="https://github.com/betterleaks/betterleaks/releases/download/v${version}"
+  curl -fsSL --retry 3 "${url}/betterleaks_${version}_${platform}.tar.gz" -o betterleaks.tar.gz
+  printf '%s  betterleaks.tar.gz\n' "${sha}" | shasum -a 256 -c -
+  tar -xzf betterleaks.tar.gz betterleaks
+  printf '%s\n' "${tool_dir}" >>"${GITHUB_PATH}"
+  exit 0
+fi
+
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 repo_dir="$(cd -- "${script_dir}/.." && pwd)"
 
@@ -15,7 +46,3 @@ if ! command -v brew >/dev/null 2>&1; then
 fi
 
 brew bundle --file="${repo_dir}/Brewfile"
-
-if [[ -n "${GITHUB_PATH:-}" ]]; then
-  printf '%s/bin\n' "$(brew --prefix)" >>"${GITHUB_PATH}"
-fi

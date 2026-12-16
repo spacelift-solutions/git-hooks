@@ -41,6 +41,9 @@ jobs:
 the resulting workflow a required status check in the repository's ruleset.
 CI is the enforcement boundary; local hooks can always be bypassed.
 
+The Action installs Betterleaks 1.8.1 from a checksum-verified release archive.
+The shared configuration and location-based ignore files require Betterleaks 1.x.
+
 ### Configure a repository
 
 Download the `setup-repository_<os>_<arch>` binary for your platform from the
