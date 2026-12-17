@@ -50,27 +50,51 @@ report="${temporary_dir}/report.json"
 if betterleaks git \
   --config "${shared_config}" \
   --no-banner \
-  --report-format json \
-  --report-path "${report}" \
+  --redact \
+  --validate=false \
+  --analyze=false \
+  --output "${report}" \
   "${temporary_dir}"; then
   echo "expected betterleaks to detect the planted Spacelift credentials" >&2
   exit 1
 fi
 
+if ! jq -e '.scan.state == "complete"' "${report}" >/dev/null; then
+  echo "the betterleaks scan did not complete" >&2
+  exit 1
+fi
+
 for rule in spacelift-api-key-secret spacelift-api-token spacelift-terraform-registry-token; do
-  if ! grep -q "${rule}" "${report}"; then
+  if ! jq -e --arg rule "${rule}" 'any(.findings[]; .rule_id == $rule)' "${report}" >/dev/null; then
     echo "rule '${rule}' did not fire on its fixture" >&2
     exit 1
   fi
 done
 
-if ! grep -Fq '"File": "download.config"' "${report}"; then
+if ! jq -e 'any(.findings[]; .location.path == "download.config")' "${report}" >/dev/null; then
   echo "the downloaded Spacelift API key secret was not detected" >&2
   exit 1
 fi
 
-if grep -Fq '"File": "sha256.txt"' "${report}"; then
+if jq -e 'any(.findings[]; .location.path == "sha256.txt")' "${report}" >/dev/null; then
   echo "a standalone SHA-256 digest was flagged as a credential" >&2
+  exit 1
+fi
+
+# The pre-commit hook runs this check on staged changes.
+unset BETTERLEAKS_CONFIG BETTERLEAKS_CONFIG_TOML
+staged_check="${repo_dir}/checks/10-betterleaks"
+if ! "${staged_check}" staged "${temporary_dir}" >/dev/null 2>&1; then
+  echo "the staged check failed with nothing staged" >&2
+  exit 1
+fi
+
+cp "${temporary_dir}/leak.env" "${temporary_dir}/staged.env"
+git -C "${temporary_dir}" add staged.env
+status=0
+"${staged_check}" staged "${temporary_dir}" >/dev/null 2>&1 || status=$?
+if [[ "${status}" -ne 1 ]]; then
+  echo "the staged check exited ${status}; expected 1 for a staged Spacelift credential" >&2
   exit 1
 fi
 

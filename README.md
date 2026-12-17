@@ -140,8 +140,15 @@ and local installer both provision it through `scripts/setup-tools`.
 
 ## Betterleaks configuration
 
-Betterleaks automatically loads `.betterleaks.toml` from the repository being
-checked. When a repository has no local Betterleaks or Gitleaks config, both
-the local hook and Action use `config/betterleaks.toml` from this repository.
-That shared config currently extends Betterleaks' built-in defaults and is the
-place for organization-wide rules and exceptions.
+The checks require Betterleaks v2, which never loads a config file on its own.
+The check picks one explicitly, in this order:
+
+1. `BETTERLEAKS_CONFIG` or `BETTERLEAKS_CONFIG_TOML`, when either is set.
+2. `.betterleaks.toml`, then `.gitleaks.toml`, in the repository being checked.
+3. `config/betterleaks.toml` from this repository.
+
+A repository config must use the v2 format; `betterleaks config check --config .betterleaks.toml` reports anything v2 rejects.
+`GITLEAKS_CONFIG` is no longer read.
+The shared config extends Betterleaks' built-in defaults and is the place for organization-wide rules and exceptions.
+
+Scans never validate findings against credential providers, even when `BETTERLEAKS_VALIDATE` or `BETTERLEAKS_ANALYZE` is set.

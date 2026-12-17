@@ -5,30 +5,73 @@ repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 temporary_dir="$(mktemp -d)"
 trap 'rm -rf "${temporary_dir}"' EXIT
 
+unset BETTERLEAKS_CONFIG BETTERLEAKS_CONFIG_TOML
+
 git -C "${temporary_dir}" init --quiet
+printf 'staged content\n' >"${temporary_dir}/staged.txt"
+git -C "${temporary_dir}" add staged.txt
 
 mkdir -p "${temporary_dir}/fake-bin"
 cat >"${temporary_dir}/fake-bin/betterleaks" <<'EOF'
 #!/usr/bin/env bash
+if [[ "$1" == version ]]; then
+  echo "${FAKE_BETTERLEAKS_VERSION:-2.0.3}"
+  exit 0
+fi
 printf '%s\n' "$*" >>"${FAKE_BETTERLEAKS_LOG}"
+if [[ "$1" == stdin ]]; then
+  cat >"${FAKE_BETTERLEAKS_STDIN}"
+fi
 EOF
 chmod +x "${temporary_dir}/fake-bin/betterleaks"
 
 export FAKE_BETTERLEAKS_LOG="${temporary_dir}/betterleaks.log"
+export FAKE_BETTERLEAKS_STDIN="${temporary_dir}/betterleaks.stdin"
 export PATH="${temporary_dir}/fake-bin:${PATH}"
+
+expect_calls() {
+  local actual
+  actual="$(cat "${FAKE_BETTERLEAKS_LOG}")"
+  if [[ "${actual}" != "$1" ]]; then
+    echo "Betterleaks received unexpected arguments" >&2
+    diff -u <(printf '%s\n' "$1") <(printf '%s\n' "${actual}") || true
+    exit 1
+  fi
+  rm -f "${FAKE_BETTERLEAKS_LOG}"
+}
+
+scan_flags="--redact --no-banner --validate=false --analyze=false"
 
 "${repo_dir}/bin/run-checks" staged "${temporary_dir}" >/dev/null
 "${repo_dir}/bin/run-checks" repository "${temporary_dir}" >/dev/null
 
 shared_config="${repo_dir}/config/betterleaks.toml"
-expected_staged="git --config ${shared_config} --redact --no-banner --staged ${temporary_dir}"
-expected_repository="git --config ${shared_config} --redact --no-banner ${temporary_dir}"
-mapfile_compatible_log="$(cat "${FAKE_BETTERLEAKS_LOG}")"
-expected_log="$(printf '%s\n%s' "${expected_staged}" "${expected_repository}")"
+expect_calls "$(printf '%s\n%s' \
+  "stdin --git-diff ${scan_flags} --config ${shared_config}" \
+  "git ${scan_flags} --config ${shared_config} ${temporary_dir}")"
 
-if [[ "${mapfile_compatible_log}" != "${expected_log}" ]]; then
-  echo "Betterleaks received unexpected arguments" >&2
-  diff -u <(printf '%s\n' "${expected_log}") <(printf '%s\n' "${mapfile_compatible_log}") || true
+if ! grep -Fxq '+++ b/staged.txt' "${FAKE_BETTERLEAKS_STDIN}" ||
+  ! grep -Fxq '+staged content' "${FAKE_BETTERLEAKS_STDIN}"; then
+  echo "the staged patch was not piped to Betterleaks" >&2
+  exit 1
+fi
+
+touch "${temporary_dir}/.betterleaks.toml"
+"${repo_dir}/bin/run-checks" repository "${temporary_dir}" >/dev/null
+expect_calls "git ${scan_flags} --config ${temporary_dir}/.betterleaks.toml ${temporary_dir}"
+
+BETTERLEAKS_CONFIG="${temporary_dir}/custom.toml" \
+  "${repo_dir}/bin/run-checks" repository "${temporary_dir}" >/dev/null
+expect_calls "git ${scan_flags} ${temporary_dir}"
+rm "${temporary_dir}/.betterleaks.toml"
+
+if FAKE_BETTERLEAKS_VERSION=1.8.1 \
+  "${repo_dir}/bin/run-checks" repository "${temporary_dir}" >/dev/null 2>&1; then
+  echo "the check accepted Betterleaks v1" >&2
+  exit 1
+fi
+if [[ -e "${FAKE_BETTERLEAKS_LOG}" ]]; then
+  echo "the check scanned with Betterleaks v1" >&2
   exit 1
 fi
 

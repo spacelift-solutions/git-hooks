@@ -9,32 +9,46 @@ if ! command -v betterleaks >/dev/null 2>&1; then
   exit 2
 fi
 
-check_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-shared_config="$(cd -- "${check_dir}/../config" && pwd)/betterleaks.toml"
-config_arguments=()
-
-if [[ -z "${BETTERLEAKS_CONFIG:-}" &&
-  -z "${BETTERLEAKS_CONFIG_TOML:-}" &&
-  -z "${GITLEAKS_CONFIG:-}" &&
-  -z "${GITLEAKS_CONFIG_TOML:-}" &&
-  ! -f "${repository}/.betterleaks.toml" &&
-  ! -f "${repository}/.gitleaks.toml" ]]; then
-  config_arguments=(--config "${shared_config}")
+version="$(betterleaks version)"
+if [[ "${version#v}" != 2.* ]]; then
+  echo "betterleaks ${version} is unsupported; v2 is required, run scripts/setup-tools to upgrade" >&2
+  exit 2
 fi
 
-common_arguments=(
-  git
-  "${config_arguments[@]}"
+check_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+shared_config="$(cd -- "${check_dir}/../config" && pwd)/betterleaks.toml"
+
+# The flags override BETTERLEAKS_VALIDATE and BETTERLEAKS_ANALYZE, which would
+# send scanned secrets to credential providers.
+scan_arguments=(
   --redact
   --no-banner
+  --validate=false
+  --analyze=false
 )
+
+# Betterleaks v2 never discovers config files itself, and reads its own
+# environment variables only when --config is absent.
+if [[ -z "${BETTERLEAKS_CONFIG:-}" && -z "${BETTERLEAKS_CONFIG_TOML:-}" ]]; then
+  if [[ -f "${repository}/.betterleaks.toml" ]]; then
+    scan_arguments+=(--config "${repository}/.betterleaks.toml")
+  elif [[ -f "${repository}/.gitleaks.toml" ]]; then
+    scan_arguments+=(--config "${repository}/.gitleaks.toml")
+  else
+    scan_arguments+=(--config "${shared_config}")
+  fi
+fi
 
 case "${mode}" in
   staged)
-    betterleaks "${common_arguments[@]}" --staged "${repository}"
+    # Fixed diff options keep repository settings from running diff helpers or
+    # changing the patch format that --git-diff parses.
+    git -C "${repository}" diff --cached --no-ext-diff --no-textconv --no-color \
+      --src-prefix=a/ --dst-prefix=b/ |
+      betterleaks stdin --git-diff "${scan_arguments[@]}"
     ;;
   repository)
-    betterleaks "${common_arguments[@]}" "${repository}"
+    betterleaks git "${scan_arguments[@]}" "${repository}"
     ;;
   *)
     echo "unsupported check mode: ${mode}" >&2
