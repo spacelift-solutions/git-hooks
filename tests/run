@@ -5,7 +5,7 @@ repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 temporary_dir="$(mktemp -d)"
 trap 'rm -rf "${temporary_dir}"' EXIT
 
-unset BETTERLEAKS_CONFIG BETTERLEAKS_CONFIG_TOML
+unset BETTERLEAKS_CONFIG BETTERLEAKS_CONFIG_TOML BETTERLEAKS_IGNORE_FILE
 
 git -C "${temporary_dir}" init --quiet
 printf 'staged content\n' >"${temporary_dir}/staged.txt"
@@ -64,6 +64,23 @@ BETTERLEAKS_CONFIG="${temporary_dir}/custom.toml" \
   "${repo_dir}/bin/run-checks" repository "${temporary_dir}" >/dev/null
 expect_calls "git ${scan_flags} ${temporary_dir}"
 rm "${temporary_dir}/.betterleaks.toml"
+
+ignore_file="${temporary_dir}/.betterleaksignore"
+touch "${ignore_file}"
+"${repo_dir}/bin/run-checks" staged "${temporary_dir}" >/dev/null
+"${repo_dir}/bin/run-checks" repository "${temporary_dir}" >/dev/null
+expect_calls "$(printf '%s\n%s' \
+  "stdin --git-diff ${scan_flags} --config ${shared_config} --ignore-file ${ignore_file}" \
+  "git ${scan_flags} --config ${shared_config} --ignore-file ${ignore_file} ${temporary_dir}")"
+
+BETTERLEAKS_IGNORE_FILE="${temporary_dir}/custom.ignore" \
+  "${repo_dir}/bin/run-checks" repository "${temporary_dir}" >/dev/null
+expect_calls "git ${scan_flags} --config ${shared_config} ${temporary_dir}"
+
+rm "${ignore_file}"
+ln -s staged.txt "${ignore_file}"
+"${repo_dir}/bin/run-checks" staged "${temporary_dir}" >/dev/null
+expect_calls "stdin --git-diff ${scan_flags} --config ${shared_config}"
 
 if FAKE_BETTERLEAKS_VERSION=1.8.1 \
   "${repo_dir}/bin/run-checks" repository "${temporary_dir}" >/dev/null 2>&1; then
