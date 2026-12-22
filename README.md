@@ -151,4 +151,14 @@ A repository config must use the v2 format; `betterleaks config check --config .
 `GITLEAKS_CONFIG` is no longer read.
 The shared config extends Betterleaks' built-in defaults and is the place for organization-wide rules and exceptions.
 
+Both staged and history scans load a regular `.betterleaksignore` file from
+the repository root. An explicit `BETTERLEAKS_IGNORE_FILE` takes precedence.
+The check skips symlinks when looking for the repository file.
+
+For a verified test fixture, store its [Betterleaks v2 fingerprint](https://github.com/betterleaks/betterleaks/blob/v2.0.3/docs/scanning.md#ignore-exact-secret-values)
+on its own line with a comment explaining the exception. Use the
+`match.fingerprint` field from a redacted JSON report. The exception applies
+to that exact value anywhere in the repository. Legacy commit and line
+entries no longer work.
+
 Scans never validate findings against credential providers, even when `BETTERLEAKS_VALIDATE` or `BETTERLEAKS_ANALYZE` is set.
