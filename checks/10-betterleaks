@@ -39,6 +39,11 @@ if [[ -z "${BETTERLEAKS_CONFIG:-}" && -z "${BETTERLEAKS_CONFIG_TOML:-}" ]]; then
   fi
 fi
 
+ignore_file="${repository}/.betterleaksignore"
+if [[ -z "${BETTERLEAKS_IGNORE_FILE:-}" && -f "${ignore_file}" && ! -L "${ignore_file}" ]]; then
+  scan_arguments+=(--ignore-file "${ignore_file}")
+fi
+
 case "${mode}" in
   staged)
     # Fixed diff options keep repository settings from running diff helpers or

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+unset BETTERLEAKS_IGNORE_FILE
+
 # Verifies the shared configuration detects Spacelift credentials. Fixtures are
 # assembled at runtime so no secret-shaped literal is committed to this
 # repository, which would otherwise trip the self-scan.
@@ -97,5 +99,19 @@ if [[ "${status}" -ne 1 ]]; then
   echo "the staged check exited ${status}; expected 1 for a staged Spacelift credential" >&2
   exit 1
 fi
+
+ignore_file="${temporary_dir}/.betterleaksignore"
+printf '%s' "${val_a}" | betterleaks fingerprint >"${ignore_file}"
+printf '%s' "${val_b}" | betterleaks fingerprint >>"${ignore_file}"
+"${staged_check}" staged "${temporary_dir}" >/dev/null
+
+status=0
+"${staged_check}" repository "${temporary_dir}" >/dev/null 2>&1 || status=$?
+if [[ "${status}" -ne 1 ]]; then
+  echo "expected the remaining credentials to fail the repository check" >&2
+  exit 1
+fi
+jq -r '.findings[].match.fingerprint' "${report}" | sort -u >"${ignore_file}"
+"${staged_check}" repository "${temporary_dir}" >/dev/null
 
 echo "Detection rule tests passed."
